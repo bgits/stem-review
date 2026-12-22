@@ -1,0 +1,1 @@
+Stem Review worker implements FLAC and PCM WAV decoding directly in JavaScript. No third-party decoder or WebAssembly library is bundled.

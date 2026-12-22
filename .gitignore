@@ -1,0 +1,10 @@
+# Demo song (about 100 MB of audio plus its metadata). Keep it locally, never commit it.
+/dist/song/
+
+# Packaged songs and exported reviews
+*.mix.zip
+*.review.json
+
+# System and Python files
+.DS_Store
+__pycache__/

@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#101113"><title>Stem Review</title>
+<link rel="stylesheet" href="./style.css"><link rel="icon" href="./mark.svg" type="image/svg+xml">
+</head>
+<body>
+<header><div class="width head">
+<div class="brand"><img src="./mark.svg" width="29" height="29" alt="">Stem Review</div>
+<button id="open" aria-label="Open"><i data-i="FolderOpen"></i><span>Open</span></button>
+<div class="flex"></div>
+<span id="saved" class="quiet"></span>
+<div class="line"></div>
+<button class="ico" id="undo" aria-label="Undo" title="Undo (⌘Z)" disabled><i data-i="Undo2"></i></button>
+<button class="ico" id="redo" aria-label="Redo" title="Redo (⇧⌘Z)" disabled><i data-i="Redo2"></i></button>
+<button class="ico" id="help" title="Help and producer tools" aria-label="Help and producer tools"><i data-i="CircleHelp"></i></button>
+<button class="main" id="export"><i data-i="Download"></i>Export</button>
+</div></header>
+<main class="width" id="workspace" hidden>
+<section class="song">
+  <div class="cover" aria-hidden="true"></div>
+  <div class="name"><div class="titlerow"><h1 id="title"></h1><span id="revision"></span></div><div class="meta" id="meta"></div></div>
+  <div class="controls">
+    <div class="segment" id="modes">
+    <button data-mode="original" title="Hear the producer’s original balance (1)">Original</button>
+    <button data-mode="my-mix" title="Hear your saved level changes (2)">My mix</button>
+    <button data-mode="reference" title="Hear the mastered stereo reference (3)">Master</button>
+    </div>
+    <button id="compare"><i data-i="GitCompare"></i>Compare</button>
+  </div>
+</section>
+<section id="comparison" hidden></section>
+<div class="board">
+<div class="transport">
+  <div class="playback">
+    <button class="ico" id="start" title="Back to start" aria-label="Back to start"><i data-i="SkipBack"></i></button>
+    <button class="ico" id="back" aria-label="Back 5 seconds" title="Back 5 seconds"><i data-i="RotateCcw"></i><small>5</small></button>
+    <button id="play" aria-label="Play" title="Play / Pause (Space)"><i data-i="Play"></i></button>
+    <button class="ico" id="next" aria-label="Forward 5 seconds" title="Forward 5 seconds"><i data-i="RotateCw"></i><small>5</small></button>
+    <button class="ico" id="loop" aria-label="Loop" title="Loop selection or song (L)"><i data-i="Repeat"></i></button>
+  </div>
+  <button class="timestamp" id="go" aria-label="Go to time"><strong id="clock">0:00.0</strong><span id="length"></span></button>
+  <div class="flex"></div>
+  <div id="monitor"><button id="speaker" class="ico" aria-label="Mute monitor" title="Monitor volume"><i data-i="Volume2"></i></button><input type="range" min="0" max="100" value="82" id="volume" aria-label="Monitor level"></div>
+  <div class="line"></div>
+  <button id="mark" title="Add a note at the playhead (N)"><i data-i="MessageSquarePlus"></i>Mark now</button>
+</div>
+<div class="tools">
+  <button class="layers" id="layers"><i data-i="Layers"></i><span id="count"></span><i data-i="ChevronDown"></i></button>
+  <button id="select" title="Create a time selection (R)"><i data-i="SquareDashed"></i><span>Select range</span></button>
+  <span class="hint">Drag on a waveform to select a passage</span>
+  <div class="flex"></div>
+  <button class="ico" id="minus" title="Zoom out" aria-label="Zoom out"><i data-i="ZoomOut"></i></button>
+  <button class="ico" id="plus" title="Zoom in" aria-label="Zoom in"><i data-i="ZoomIn"></i></button>
+  <button class="ico" id="fit" title="Fit song" aria-label="Fit song"><i data-i="Maximize2"></i></button>
+</div>
+<div id="tracks"></div>
+<div id="scroll" hidden><input type="range" min="0" max="10000" value="0" aria-label="Pan timeline"></div>
+<div id="edit" hidden></div>
+<div id="audition" hidden></div>
+</div>
+<section class="review">
+  <div class="tabs">
+    <button data-tab="notes"><i data-i="MessageSquareText"></i>Notes <b id="noteCount">0</b></button>
+    <button data-tab="edits"><i data-i="SlidersHorizontal"></i>Mix changes <b id="editCount">0</b></button>
+    <div class="flex"></div>
+    <button class="add" id="add"><i data-i="Plus"></i>Add note</button>
+  </div>
+  <div id="list"></div>
+</section>
+<footer><span id="format"></span><span class="flex"></span><button id="guide">Producer tools</button><button id="shortcuts"><i data-i="Keyboard"></i>Shortcuts</button></footer>
+</main>
+<section id="initial"><img width="52" src="./mark.svg" alt=""><p>Opening the session…</p></section>
+<input id="pick" type="file" accept=".zip,.json,.flac,.mp3,.wav,.m4a,.ogg,application/zip,application/json,audio/*" hidden>
+<dialog id="modal" aria-labelledby="dialogTitle"></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<script type="module" src="./app.js"></script>
+</body></html>
