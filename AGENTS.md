@@ -28,12 +28,14 @@ Open http://127.0.0.1:8000/. Do not open `index.html` as a file: modules, worker
 
 | File in `dist/` | Responsibility |
 | --- | --- |
-| `app.js` | UI, state, notes, undo, comparison, import/export |
+| `app.js` | UI, state, notes, undo, comparison, import/export, the **Copy for agent** dialog |
 | `core.js` | Manifest and review validation, gain envelopes, mixing math |
-| `media.js` | ZIP reading, checksums, demo streaming, IndexedDB audio cache |
+| `media.js` | ZIP reading and writing, checksums, demo streaming, IndexedDB audio cache |
 | `decode-worker.js` | FLAC and WAV decoding (classic worker, not a module) |
 | `player.js` | Web Audio scheduling and live gain |
 | `render.js` | Offline 24-bit WAV export |
+| `brief.js` | Plain-text brief for AI agents, and parsing their replies. No DOM, so it runs in Node |
+| `measure.js` | RMS levels, tone balance, gaps and spectrograms of a passage |
 | `PRODUCER.md` | Specification of the package and review formats |
 | `stem_pack.py` | Packaging CLI: standard library plus `ffprobe`, optional `ffmpeg` |
 
@@ -45,6 +47,8 @@ Open http://127.0.0.1:8000/. Do not open `index.html` as a file: modules, worker
 - **Solo, mute, monitor volume and loop are temporary.** They never change the saved mix or the export.
 - **Never silently normalize, clip or master audio.** Export asks before attenuating a mix that would clip.
 - **Reviews apply only to the exact base package**, matched by project ID, revision and manifest SHA-256.
+- **Note numbers are permanent.** Agents answer by number, so never renumber a note or reuse a number. The counter `lastNote` is saved with the review and stays outside undo.
+- **The brief must suit any agent.** Keep it plain text that works when pasted, with no provider-specific features. `findReplies` must not guess: a reply needs "Note" and its number, and "not done" is never done.
 - **Package and review contents are untrusted.** Keep the validation, and escape strings with `safe` (imported as `esc` in `app.js`) before inserting HTML.
 - **User audio stays in the browser.** Do not add uploads, analytics or remote dependencies.
 - Saved reviews use the `localStorage` prefix `stem-review-01-`. Changing it orphans existing drafts.
@@ -58,9 +62,9 @@ Match the surrounding code: ES modules, two-space indentation, no semicolons, an
 There is no automated test suite. For syntax:
 
 ```sh
-for f in app core media player render icons; do node --input-type=module --check < "dist/$f.js" || echo "FAILED: $f.js"; done
+for f in app core media player render brief measure icons; do node --input-type=module --check < "dist/$f.js" || echo "FAILED: $f.js"; done
 node --check dist/decode-worker.js
 python3 dist/stem_pack.py --help
 ```
 
-Then test the affected flow in a browser with a clear console. For audio changes, cover play, seek, loop, solo, a ranged level edit, and WAV export. For review changes, cover a JSON export and import round trip.
+Then test the affected flow in a browser with a clear console. For audio changes, cover play, seek, loop, solo, a ranged level edit, and WAV export. For review changes, cover a JSON export and import round trip, including an old review without note numbers. For the agent dialog, copy a brief, paste a reply back, and undo it.

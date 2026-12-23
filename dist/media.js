@@ -9,6 +9,31 @@ const crcTable=Uint32Array.from({length:256},(_,v)=>{
   for(let k=0;k<8;k++)v=v&1?(v>>>1)^0xedb88320:v>>>1
   return v
 })
+const checksum=bytes=>{
+  let sum=0xffffffff
+  for(const x of bytes)sum=(sum>>>8)^crcTable[(sum^x)&255]
+  return (sum^0xffffffff)>>>0
+}
+// Writes a ZIP of [path, text or bytes] pairs without compressing them.
+export function zip(files){
+  const now=new Date(),stamp=((now.getFullYear()-1980)<<25|(now.getMonth()+1)<<21|now.getDate()<<16|now.getHours()<<11|now.getMinutes()<<5|now.getSeconds()>>1)>>>0
+  const text=new TextEncoder(),body=[],directory=[]
+  const record=(...fields)=>{
+    const v=new DataView(new ArrayBuffer(fields.reduce((n,[size])=>n+size,0)))
+    let at=0
+    for(const [size,x] of fields){size===4?v.setUint32(at,x,true):v.setUint16(at,x,true);at+=size}
+    return v
+  }
+  let at=0,size=0
+  for(const [path,data] of files){
+    const name=text.encode(path),bytes=typeof data==='string'?text.encode(data):data,n=bytes.length
+    const shared=[[2,20],[2,2048],[2,0],[4,stamp],[4,checksum(bytes)],[4,n],[4,n],[2,name.length],[2,0]]
+    directory.push(record([4,0x02014b50],[2,20],...shared,[2,0],[2,0],[2,0],[4,0],[4,at]),name)
+    body.push(record([4,0x04034b50],...shared),name,bytes)
+    at+=30+name.length+n;size+=46+name.length
+  }
+  return new Blob([...body,...directory,record([4,0x06054b50],[2,0],[2,0],[2,files.length],[2,files.length],[4,size],[4,at],[2,0])],{type:'application/zip'})
+}
 async function* entries(file){
   const endStart=Math.max(0,file.size-65557)
   const end=await view(file,endStart,file.size-endStart)

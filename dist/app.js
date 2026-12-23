@@ -1,8 +1,10 @@
 import icons from './icons.js'
-import {safe as esc,ensure,clamp,clone,eq,uid,fullMix,seconds as fmt,parseTime,pack,unpack,dbText,setRange} from './core.js'
-import {demo,loadFile} from './media.js'
+import {safe as esc,ensure,clamp,clone,eq,uid,fullMix,seconds as fmt,parseTime,pack,unpack,dbText,setRange,maxNote} from './core.js'
+import {demo,loadFile,zip} from './media.js'
 import {Transport,listenTo} from './player.js'
 import {render} from './render.js'
+import {brief,section,findReplies} from './brief.js'
+import {measure,picture} from './measure.js'
 const $=id=>document.getElementById(id), all=(q,base=document)=>[...base.querySelectorAll(q)]
 const ic=(name,cls='')=>`<svg class="ic ${cls}" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name]||icons.AudioLines}</svg>`
 all('[data-i]').forEach(i=>i.outerHTML=ic(i.dataset.i))
@@ -28,15 +30,19 @@ function toast(t,ms=3300){
 }
 function show(id,ok){$(id).hidden=!ok}
 function pressed(el,on){el.setAttribute('aria-pressed',String(!!on));el.classList.toggle('on',!!on)}
-function dialog(title,body,cancel=true){
-  const el=$('modal');dialogCancel=cancel
+function dialog(title,body,cancel=true,wide=false){
+  const el=$('modal');dialogCancel=cancel;el.classList.toggle('wide',wide)
   el.innerHTML=`<div class="dialoghead"><h2 id="dialogTitle">${esc(title)}</h2>${cancel?btn('close','X','Close'):''}</div>${body}<div role="alert" id="err"></div>`
   if(cancel)poll('close',hide)
   if(!el.open)el.showModal()
 }
 function hide(){$('modal').close();$('modal').innerHTML=''}
 $('modal').oncancel=e=>{if(!dialogCancel)e.preventDefault()}
-$('modal').onclick=e=>{if(e.target===$('modal')&&dialogCancel){let r=e.target.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)hide()}}
+// Close on a click outside, but not when a text selection that began inside ends there.
+const outside=e=>{const r=$('modal').getBoundingClientRect();return e.target===$('modal')&&(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)}
+let pressedOutside=false
+$('modal').onpointerdown=e=>{pressedOutside=outside(e)}
+$('modal').onclick=e=>{if(dialogCancel&&pressedOutside&&outside(e))hide()}
 function issue(err){
   if($('modal').open&&$('err'))$('err').textContent=err.message||String(err)
   else toast(err.message||String(err),5000)
@@ -67,13 +73,13 @@ function record(before){
 }
 function change(fn){const old=snap();fn();record(old)}
 function historyStep(reverse){
-  const a=reverse?s.future:s.past,b=reverse?s.past:s.future
+  const a=reverse?s.past:s.future,b=reverse?s.future:s.past
   if(!a.length)return
   b.push(snap());Object.assign(s,a.pop());s.reviewId=uid();s.snapshot=null
   store();paint()
 }
 function initState(song){
-  return Object.assign(song,{mix:fullMix(song.m),notes:[],reviewId:uid(),pos:0,loop:false,sel:null,layer:0,mode:'my-mix',muted:new Set(),solo:new Set(),snapshot:null,zoom:1,left:0,past:[],future:[]})
+  return Object.assign(song,{mix:fullMix(song.m),notes:[],lastNote:0,reviewId:uid(),pos:0,loop:false,sel:null,layer:0,mode:'my-mix',muted:new Set(),solo:new Set(),snapshot:null,zoom:1,left:0,past:[],future:[],agent:{view:'chat',facts:true,exact:true,skip:new Set(),answer:''}})
 }
 function activate(song,at=0){
   const wasPlaying=tr.active
@@ -87,7 +93,7 @@ function activate(song,at=0){
       savedText()
     }catch{$('saved').textContent='Export to save'}
   }
-  show('initial',false);show('workspace',true);$('export').disabled=false
+  show('initial',false);show('workspace',true);$('export').disabled=$('agent').disabled=false
   $('title').textContent=s.m.title;document.title=s.m.title+' · Stem Review'
   $('revision').textContent=s.loose?'Stereo':'V'+s.m.revision
   inner('meta',[s.builtin?'Instrumental':hasStereo()?'Notes only':s.m.stems.length+' layers',s.m.grid?.bpm?s.m.grid.bpm+' BPM':'',s.builtin?'A minor':'',(s.m.sampleRate/1000)+' kHz'].filter(Boolean).map(x=>'<span>'+esc(x)+'</span>').join(''))
@@ -184,7 +190,7 @@ function draw(){
 function marks(){
   s.m.stems.forEach((a,i)=>{
     const edits=s.mix[i].ranges.map((r,j)=>`<span data-range="${i},${j}" class="region" style="left:${pct(r.start)}%;width:${pct(r.end)-pct(r.start)}%" title="${r.silent?'Silence':dbText(r.deltaDb)}"></span>`).join('')
-    inner('pins'+i,edits+s.notes.map((n,j)=>((!n.stemIds.length&&i===0)||n.stemIds.includes(a.id))&&pct(n.start)>=0&&pct(n.start)<=100?`<button class="pin ${n.kind}" data-pin="${j}" title="${esc(n.text)}" style="left:clamp(4px,${pct(n.start)}%,calc(100% - 16px))">${j+1}</button>`:'').join(''))
+    inner('pins'+i,edits+s.notes.map((n,j)=>((!n.stemIds.length&&i===0)||n.stemIds.includes(a.id))&&pct(n.start)>=0&&pct(n.start)<=100?`<button class="pin ${n.kind}" data-pin="${j}" title="${esc(n.text)}" style="left:clamp(4px,${pct(n.start)}%,calc(100% - 16px))">${n.number}</button>`:'').join(''))
   })
   all('[data-pin]').forEach(b=>b.onclick=()=>replay(s.notes[+b.dataset.pin]))
 }
@@ -375,10 +381,11 @@ function noteDialog(existing=null,useRange=false,idx=null){
   const ctx=existing?clone(existing):{id:uid(),heard:s.mode}
   if(!existing&&s.mode==='my-mix')ctx.mixAtMark=clone(s.snapshot||s.mix)
   if(!existing&&s.mode!=='reference'&&(s.solo.size||s.muted.size))ctx.audition={soloIds:[...s.solo],mutedIds:[...s.muted]}
-  dialog(existing?'Edit note':'Add note',`<div class="choices" id="kinds"><button data-kind="change">Change</button><button data-kind="keep">Keep</button><button data-kind="question">Question</button></div>
+  dialog(existing?'Edit note '+existing.number:'Add note',`<div class="choices" id="kinds"><button data-kind="change">Change</button><button data-kind="keep">Keep</button><button data-kind="question">Question</button></div>
   <textarea id="memo" placeholder="What do you hear? What should change?" aria-label="Note" maxlength="8000">${esc(existing?.text||'')}</textarea>
   ${times(p)}<div class="labeltxt">Applies to</div>
   <div class="choices" id="targets"><button id="whole">Full mix</button>${hasStereo()?'':s.m.stems.map((t,i)=>`<button data-stem="${i}">${esc(t.name)}</button>`).join('')}</div>
+  ${existing?.reply?'<div class="labeltxt">Reply from your agent</div><div class="choices"><button id="forget">Remove reply</button></div>':''}
   <div class="actions">${existing?'<button class="danger" id="delete">Delete</button>':''}<div class="flex"></div><button id="cancel">Cancel</button><button id="saveNote" class="main">Save note</button></div>`)
   const checked=()=>{
     all('[data-kind]').forEach(b=>pressed(b,kind===b.dataset.kind))
@@ -390,6 +397,7 @@ function noteDialog(existing=null,useRange=false,idx=null){
   poll('whole',()=>{ids.clear();checked()})
   all('[data-stem]').forEach(b=>b.onclick=()=>{const id=s.m.stems[+b.dataset.stem].id;ids.has(id)?ids.delete(id):ids.add(id);checked()})
   if(existing)poll('delete',()=>{change(()=>s.notes=s.notes.filter(n=>n.id!==existing.id));hide();toast('Note deleted. Undo to restore.')})
+  if(existing?.reply)poll('forget',()=>{change(()=>{delete s.notes.find(n=>n.id===existing.id).reply});hide();toast('Reply removed. Undo to restore.')})
   poll('cancel',hide)
   poll('saveNote',()=>{
     try{
@@ -397,10 +405,12 @@ function noteDialog(existing=null,useRange=false,idx=null){
       ensure(text,'Write a note before saving.')
       const range=readTimes(p)
       delete ctx.end
+      // The counter sits outside undo, so a number is never given to a second note.
+      if(!existing){ensure(s.lastNote<maxNote,'This review has no note numbers left.');ctx.number=++s.lastNote}
       const note={...ctx,...range,text,kind,stemIds:[...ids]}
       tab='notes'
       change(()=>{if(existing)s.notes[s.notes.indexOf(existing)]=note;else s.notes.push(note);s.notes.sort((a,b)=>a.start-b.start)})
-      hide();list();toast('Note saved at '+time(range.start,2))
+      hide();list();toast('Note '+note.number+' saved at '+time(range.start,2))
     }catch(e){issue(e)}
   })
   $('memo').onkeydown=e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey))$('saveNote').click()}
@@ -424,6 +434,13 @@ function edits(){
   }
   return out
 }
+const badge=n=>`<span class="num ${n.kind}">${n.number}</span>`
+function replyLine(n){
+  if(!n.reply)return ''
+  const {status='',text}=n.reply
+  const [icon,label]=status==='done'&&n.kind==='keep'?['CheckCheck','Kept']:{done:['CheckCircle2','Done'],partly:['Half','Partly done'],question:['CircleHelp','Question for you']}[status]||['MessageCircle','Reply']
+  return `<div class="reply ${status}">${ic(icon)}<p><strong>${label}</strong>${text?' · '+esc(text):''}</p></div>`
+}
 function list(){
   const changes=edits()
   $('noteCount').textContent=s.notes.length;$('editCount').textContent=changes.length
@@ -433,7 +450,7 @@ function list(){
   if(notes){
     for(const [i,n] of s.notes.entries()){
       const scope=n.stemIds.map(id=>s.m.stems.find(t=>t.id===id).name).join(', ')||'Full mix'
-      html+=`<div class="item"><button class="jump" id="listen${i}">${ic('Play')} ${time(n.start)}</button><div class="content"><div class="quiet"><span class="tag ${n.kind}">${n.kind}</span> · ${esc(scope)}${n.end?' · '+labelFor(n):''}</div><p>${esc(n.text)}</p></div>${btn('editNote'+i,'Pencil','Edit note')}</div>`
+      html+=`<div class="item">${badge(n)}<button class="jump" id="listen${i}">${ic('Play')} ${time(n.start)}</button><div class="content"><div class="quiet"><span class="tag ${n.kind}">${n.kind}</span> · ${esc(scope)}${n.end?' · '+labelFor(n):''}</div><p>${esc(n.text)}</p>${replyLine(n)}</div>${btn('editNote'+i,'Pencil','Edit note '+n.number)}</div>`
     }
   }else{
     for(const [j,c] of changes.entries()){
@@ -484,7 +501,7 @@ async function openFile(file,kind){
       poll('cancel',hide);poll('restore',()=>{
         clearAudition();mode('my-mix');clearSelection()
         const old=snap()
-        Object.assign(s,next)
+        Object.assign(s,next,{lastNote:Math.max(s.lastNote,next.lastNote)})
         if(!eq(old,snap())){s.past.push(old);s.future=[]}
         store();tab='notes';paint();hide();toast('Review restored')
       })
@@ -524,6 +541,112 @@ function exportDialog(){
   })
   if(!hasStereo())poll('wav',()=>exportAudio('wav'))
 }
+// The review as text or files for an AI agent, and a place to paste its answer back.
+function agentDialog(){
+  const a=s.agent,facts=new Map(),pics=new Map()
+  if(!s.notes.length&&!edits().length){
+    dialog('Copy for agent','<p>Nothing to send yet. Add a note or change a level first. Then this turns your review into plain instructions any AI agent can follow.</p>');return
+  }
+  const check=(id,title,sub)=>`<label class="check"><input type="checkbox" id="${id}" ${a[id]?'checked':''}><span><strong>${title}</strong><span class="quiet">${sub}</span></span></label>`
+  const file=(icon,name,sub)=>`<div class="file">${ic(icon)}<span>${name}<span class="quiet">${sub}</span></span></div>`
+  const views={chat:'Paste into a chat',files:'Save as files',...s.notes.length?{reply:'Paste its reply'}:{}}
+  dialog('Copy for agent',`<p>Your notes as plain instructions any AI agent can follow.</p><div class="agent">
+    <div class="send"><div class="sendHead"><strong id="sendTitle"></strong><span id="sendCount"></span></div><div id="sendNotes"></div>
+    <div id="sendMore">${check('facts','Measurements','How loud and how bright each passage is, for agents that can’t hear.')}${check('exact','Exact data','The precise positions and levels, for scripts.')}</div></div>
+    <div class="segment">${Object.entries(views).map(([k,name])=>`<button data-view="${k}">${name}</button>`).join('')}</div>
+    <div class="out" id="out"></div>
+    <div class="finish"><span id="hint" role="status"></span><button class="main" id="send"></button></div></div>`,true,true)
+  const box=$('modal').querySelector('.agent'),live=()=>box.isConnected&&$('modal').open
+  const chosen=()=>s.notes.filter(n=>!a.skip.has(n.id)),pictureName=n=>'pictures/note-'+n.number+'.png'
+  let text='',replies=new Map(),busy=false,failed=false,sent=false,note=''
+  const jobs=()=>failed||a.view==='reply'?[]:chosen().flatMap(n=>[
+    a.facts&&!facts.has(n.id)&&(async()=>facts.set(n.id,await measure(s,n,live))),
+    a.view==='files'&&!pics.has(n.id)&&(async()=>pics.set(n.id,await picture(s,n,live)))
+  ]).filter(Boolean)
+  // Reads the audio one note at a time, and picks up any change to the ticks on the way.
+  async function work(){
+    sent=false;note='';update()
+    if(busy)return
+    busy=true
+    try{while(live()&&jobs().length){await jobs()[0]();if(live())update()}}
+    catch(e){if(live()){console.error(e);failed=true;update()}}
+    busy=false
+  }
+  function rows(){
+    const reply=a.view==='reply'
+    inner('sendNotes',s.notes.map((n,i)=>{
+      const about=`${badge(n)}<span><span class="quiet">${esc([time(n.start),section(s.m,{start:n.start})].filter(Boolean).join(' · '))}</span><span class="memo">${esc(n.text)}</span>${reply?replyLine({...n,reply:replies.get(n.number)}):''}</span>`
+      return reply?`<div class="check pick">${about}</div>`:`<label class="check pick"><input type="checkbox" data-send="${i}" ${a.skip.has(n.id)?'':'checked'}>${about}</label>`
+    }).join('')||'<p>No notes yet. This sends your level changes.</p>')
+    all('[data-send]').forEach(b=>b.onchange=()=>{const {id}=s.notes[+b.dataset.send];b.checked?a.skip.delete(id):a.skip.add(id);work()})
+  }
+  function paintBrief(){
+    const [main,data]=text.split(/\n(?=## Exact data\n)/),lines=main.split('\n')
+    const kind=l=>l?.match(/^## Note \d+: (KEEP|CHANGE|QUESTION)$/)?.[1].toLowerCase()
+    inner('brief',lines.map((l,i)=>l[0]==='#'?`<b class="${kind(l)||''}">${esc(l)}</b>`:kind(lines[i-1])?`<i>${esc(l)}</i>`:esc(l)).join('\n')+(data?'\n<i>'+esc(data)+'</i>':''))
+  }
+  function update(){
+    const list=chosen(),left=jobs().length,files=a.view==='files'
+    let hint,ready=!left,label,icon=sent?'Check':'Copy'
+    $('sendTitle').textContent=a.view==='reply'?'Your notes':'Notes to send'
+    if(a.view==='reply'){
+      const found=findReplies(a.answer,s.notes),wrong=found.unknown
+      replies=found.replies;ready=replies.size>0;label='Add replies';icon='Check';rows()
+      $('sendCount').textContent=s.notes.length
+      hint=!a.answer.trim()?'':(ready?`Found replies to ${replies.size} of ${s.notes.length} notes.`:`No replies found. Each one should start like this: Note ${s.notes[0].number}: done.`)+(wrong.length?` You have no note ${wrong.slice(0,5).join(' or ')}.`:'')
+    }else{
+      const drawn=list.filter(n=>pics.has(n.id)),total=list.length*(a.facts+files),empty=!list.length&&!edits().length
+      $('sendCount').textContent=s.notes.length?list.length+' of '+s.notes.length:''
+      text=brief(s,{notes:list,facts:a.facts?facts:null,exact:a.exact,files:files?['review.json: the exact positions and levels in the Stem Review format.',...drawn.length?[`pictures/: what each passage sounds like as a picture, named by note, such as ${pictureName(drawn[0])}.`]:[]]:[]})
+      if(empty)ready=false
+      if(files){
+        inner('thumbs',drawn.map(n=>`<figure><img src="${pics.get(n.id).thumb}" alt="Picture of the sound in note ${n.number}"><figcaption>Note ${n.number}</figcaption></figure>`).join(''))
+        label=sent?'Saved':'Save files';icon=sent?'Check':'Download'
+      }else{if($('brief').textContent!==text)paintBrief();label=sent?'Copied':'Copy brief'}
+      hint=empty?'Tick at least one note.':left?`${files?'Reading':'Measuring'} the audio, ${total-left+1} of ${total}…`:
+        sent?files?'Unzip it, then point your agent at the folder.':'Now paste it into ChatGPT, Claude, Gemini or any other agent. Bring its answer back to “Paste its reply”.':
+        failed?'The audio could not be read, so some measurements are missing.':files?'Best for agents that can open files.':'Works in any chat. No upload needed.'
+    }
+    $('hint').textContent=note||hint;$('hint').classList.toggle('on',sent)
+    inner('send',ic(icon)+label);$('send').disabled=!ready
+  }
+  function view(k){
+    a.view=k
+    all('[data-view]').forEach(b=>pressed(b,b.dataset.view===k))
+    show('sendMore',k!=='reply')
+    inner('out',{chat:'<pre id="brief" tabindex="0" role="region" aria-label="Brief"></pre>',
+      files:`<div class="files">${file('NotebookPen','brief.md','The same text you’d paste into a chat')}${file('FileJson2','review.json','Exact positions and levels')}${s.notes.length?file('AudioWaveform','pictures/','What each passage sounds like, drawn for agents that can see but not hear'):''}<div id="thumbs"></div></div>`,
+      reply:'<label for="answer">Paste the agent’s whole answer. Each reply goes to your note with the same number.</label><textarea id="answer" spellcheck="false"></textarea>'}[k])
+    if(k==='reply'){$('answer').value=a.answer;$('answer').oninput=()=>{a.answer=$('answer').value;update()};$('answer').focus()}
+    else rows()
+    work()
+  }
+  async function copy(){
+    try{await navigator.clipboard.writeText(text);sent=true}
+    catch{
+      getSelection().selectAllChildren($('brief'))
+      sent=document.execCommand('copy')
+      if(!sent)note='Your browser blocked copying. The text is selected, so press ⌘C or Ctrl+C.'
+    }
+    if(live())update()
+  }
+  function save(){
+    const name=baseName()+'-for-agent',list=chosen()
+    const contents=[['brief.md',text],['review.json',JSON.stringify(pack({...s,notes:list}),null,2)],...list.filter(n=>pics.has(n.id)).map(n=>[pictureName(n),pics.get(n.id).png])]
+    download(zip(contents.map(([path,data])=>[name+'/'+path,data])),name+'.zip')
+    sent=true;update()
+  }
+  function add(){
+    const n=replies.size
+    tab='notes';change(()=>{for(const x of s.notes)if(replies.has(x.number))x.reply=replies.get(x.number)})
+    a.answer='';a.view='chat';hide();list();toast(`${n} ${n===1?'reply':'replies'} added. Undo to remove.`)
+    $('list').scrollIntoView({block:'nearest'})
+  }
+  for(const k of ['facts','exact'])$(k).onchange=()=>{a[k]=$(k).checked;work()}
+  all('[data-view]').forEach(b=>b.onclick=()=>view(b.dataset.view))
+  poll('send',()=>({chat:copy,files:save,reply:add})[a.view]())
+  view(views[a.view]?a.view:'chat')
+}
 async function exportAudio(type,scale=1){
   tr.pause()
   const id=++task
@@ -549,6 +672,7 @@ function help(){
   dialog('How to review a mix',`<p>Tap a waveform to seek. Drag across a layer or choose <b>Select range</b> to set a passage. Use the level control below the last layer for that range. Each left fader adjusts the whole layer.</p>
   <p><b>M</b> and <b>S</b> mute and solo for listening. Tap a layer name for permanent silence or an exact level. <b>Mark now</b> pins the current time. <b>Add note</b> uses the selection.</p>
   <p>Download your JSON and keep the matching package. Reopen the same audio to recover a local draft. Clearing browser data can erase drafts.</p>
+  <p><b>Copy for agent</b> turns your notes into plain text for ChatGPT, Claude, Gemini or any other agent. Paste its answer back there to see each reply under your note.</p>
   <h3>Keyboard shortcuts</h3><p><kbd>Space</kbd> Play / pause &nbsp; <kbd>N</kbd> Mark now &nbsp; <kbd>L</kbd> Loop</p>
   <p><kbd>R</kbd> Select range &nbsp; <kbd>1</kbd> Original &nbsp; <kbd>2</kbd> My mix &nbsp; <kbd>3</kbd> Master</p>
   <p><kbd>A</kbd> / <kbd>B</kbd> Compare &nbsp; <kbd>←</kbd> / <kbd>→</kbd> Seek 5 seconds</p>
@@ -556,7 +680,7 @@ function help(){
   <p>Attach both files to a new music thread before creating the track. Ask it to keep layers separate, then package them with the included Python tool.</p>
   <div class="choices"><a class="btn" download="PRODUCER.md" href="./PRODUCER.md">${ic('BookOpen')} Guide</a><a class="btn" download="stem_pack.py" href="./stem_pack.py">${ic('FileCode2')} ZIP exporter</a></div>`)
 }
-poll('open',()=>openMenu());poll('compare',()=>openMenu(true));poll('export',exportDialog)
+poll('open',()=>openMenu());poll('compare',()=>openMenu(true));poll('export',exportDialog);poll('agent',agentDialog)
 for(const id of ['guide','help','shortcuts'])poll(id,help)
 for(const b of all('[data-mode]'))b.onclick=()=>mode(b.dataset.mode)
 for(const b of all('[data-tab]'))b.onclick=()=>{tab=b.dataset.tab;list()}
@@ -605,7 +729,7 @@ document.addEventListener('keydown',e=>{
 })
 window.ondragover=e=>e.preventDefault()
 window.ondrop=e=>{e.preventDefault();if(!$('modal').open&&e.dataTransfer.files[0])openFile(e.dataTransfer.files[0],'open')}
-$('export').disabled=true
+$('export').disabled=$('agent').disabled=true
 async function boot(){
   const id=++task
   try{

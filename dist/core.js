@@ -46,7 +46,8 @@ export function checkManifest(m){
 }
 export const fullMix=m=>m.stems.map(x=>({stemId:x.id,trimDb:0,silent:false,ranges:[]}))
 export const changed=x=>x.trimDb!==0 || x.silent || x.ranges.length
-export function pack(s){return {format:'stem-review-feedback',version:'0.1',reviewId:s.reviewId,base:{projectId:s.m.projectId,revision:s.m.revision,manifestSha256:s.hash},mix:s.mix.filter(changed),notes:s.notes}}
+export const maxNote=1e6
+export function pack(s){return {format:'stem-review-feedback',version:'0.1',reviewId:s.reviewId,base:{projectId:s.m.projectId,revision:s.m.revision,manifestSha256:s.hash},lastNote:s.lastNote,mix:s.mix.filter(changed),notes:s.notes}}
 export function unpack(s,r){
   const m=s.m, ids=new Set(m.stems.map(x=>x.id)), frame=t=>int(t)&&t>=0&&t<m.frames
   ensure(r?.format==='stem-review-feedback'&&r.version==='0.1'&&str(r.reviewId),'Expected a Stem Review 0.1 feedback JSON file.')
@@ -66,8 +67,9 @@ export function unpack(s,r){
     }
     return fullMix(m).map(x=>clone(rows.find(y=>y.stemId===x.stemId)??x))
   }
-  const noteIds=new Set()
+  const noteIds=new Set(),numbers=new Set(),number=n=>int(n)&&n>0&&n<=maxNote
   ensure(Array.isArray(r.notes),'Missing note list.')
+  ensure(r.lastNote===undefined||r.lastNote===0||number(r.lastNote),'Invalid last note number.')
   const validIds=a=>Array.isArray(a)&&a.every(x=>ids.has(x))&&new Set(a).size===a.length
   const notes=r.notes.map(n=>{
     ensure(str(n.id)&&!noteIds.has(n.id)&&['keep','change','question'].includes(n.kind)&&typeof n.text==='string'&&n.text.trim()&&['original','my-mix','reference'].includes(n.heard)&&validIds(n.stemIds),'Invalid or duplicate note.')
@@ -75,11 +77,20 @@ export function unpack(s,r){
     if(n.heard==='reference')ensure(m.reference,'Missing note reference.')
     if(n.audition)ensure(validIds(n.audition.mutedIds)&&validIds(n.audition.soloIds),'Unknown audition layer.')
     if(n.mixAtMark)validateMix(n.mixAtMark)
+    if(n.number!==undefined){
+      ensure(number(n.number)&&!numbers.has(n.number),'Invalid or duplicate note number.')
+      numbers.add(n.number)
+    }
+    if(n.reply!==undefined)ensure(typeof n.reply?.text==='string'&&n.reply.text.length<=8000&&[undefined,'done','partly','question'].includes(n.reply.status),'Invalid reply to a note.')
     noteIds.add(n.id)
     return clone(n)
   })
+  // Numbers are permanent. Reviews made before they existed get theirs in start order.
+  let lastNote=notes.reduce((a,n)=>Math.max(a,n.number||0),r.lastNote||0)
+  for(const n of [...notes].sort((a,b)=>a.start-b.start))n.number??=++lastNote
+  ensure(lastNote<=maxNote,'Too many notes.')
   ensure(m.stems[0].origin!=='stereo-only'||r.mix?.length===0,'Stereo-only files support notes only.')
-  return {mix:validateMix(r.mix),notes,reviewId:r.reviewId}
+  return {mix:validateMix(r.mix),notes,lastNote,reviewId:r.reviewId}
 }
 export const gain=db=>10**(db/20)
 export const wholeGain=x=>x.silent?0:gain(x.trimDb)
