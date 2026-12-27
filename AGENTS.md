@@ -43,7 +43,7 @@ Open http://127.0.0.1:8000/. Do not open `index.html` as a file: modules, worker
 
 - **The format is a contract.** If you change it, update `PRODUCER.md`, `core.js` and `stem_pack.py` together, and consider the version number and existing reviews.
 - **Positions are integer frames** at the source sample rate. Ranges include the start and exclude the end. Convert to seconds only for display and input.
-- **Playback and export must match.** Gain behavior lives in `core.js` and is scheduled separately in `player.js`. Check both when changing levels or fades.
+- **Playback and export must match.** Gain behavior lives in `core.js` and is scheduled separately in `player.js`. Check both when changing levels or fades. Keep the audio context at the song's sample rate and start sound on a whole sample. Otherwise the browser blends neighbouring samples, and playback loses treble that the export has.
 - **Solo, mute, monitor volume and loop are temporary.** They never change the saved mix or the export.
 - **Never silently normalize, clip or master audio.** Export asks before attenuating a mix that would clip.
 - **Reviews apply only to the exact base package**, matched by project ID, revision and manifest SHA-256.

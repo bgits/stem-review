@@ -11,9 +11,12 @@ export class Transport {
     this.active=false;this.waiting=false;this.parts=[]
     this.timer=setInterval(()=>this.tick(),60)
   }
-  audio(){
-    if(!this.ctx){
-      this.ctx=new AudioContext({latencyHint:'interactive'})
+  // Runs at the song's own rate. At any other rate the browser blends neighbouring samples, which dulls the treble.
+  audio(rate){
+    if(this.rate!==rate){
+      const old=this.ctx
+      this.ctx=new AudioContext({latencyHint:'interactive',sampleRate:rate});this.rate=rate
+      if(old)setTimeout(()=>old.close(),60)
       this.out=this.ctx.createGain();this.out.gain.value=this.volume
       this.meter=this.ctx.createAnalyser();this.meter.fftSize=2048
       this.probe=new Float32Array(this.meter.fftSize)
@@ -61,7 +64,7 @@ export class Transport {
   }
   start(s){
     this.pause()
-    const ac=this.audio()
+    const ac=this.audio(s.m.sampleRate)
     if(ac.state!=='running')ac.resume().catch(e=>this.error(e,this.token))
     this.s=s
     if(s.pos>=s.m.frames)s.pos=0
@@ -150,7 +153,7 @@ export class Transport {
     const now=ac.currentTime
     let when=this.nextAt
     if(when===null||when<now){
-      when=now+.035
+      when=Math.ceil((now+.035)*sr)/sr // a whole sample, for the same reason
       this.bus.gain.setValueAtTime(0,when);this.bus.gain.linearRampToValueAtTime(1,when+.005)
     }
     const part={from,to,when,end:when+(to-from)/sr,nodes}
